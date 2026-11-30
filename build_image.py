@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Build entry.png: a one-day world-news infographic for Sunday 29 November 2026.
-Uses Pillow only; output is a 1024x1024 PNG, well under the 1 MiB gate limit.
+"""Build entry.png v2: the one-day world-news infographic for Sunday 29 November 2026.
+
+Composites the Gemini Pro background illustration (assets/background.jpg:
+dark navy, gold line world map, flat news icons, no text, no people) with
+crisp PIL-rendered text, so every date, name and number is pixel-accurate.
+Pillow only; output is a 1024x1024 PNG, well under the 1 MiB gate limit.
 """
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1024, 1024
-BG = (10, 25, 48)          # dark navy
-CARD = (18, 41, 74)        # card navy
-CARD_EDGE = (58, 96, 140)  # card border
 WHITE = (245, 247, 250)
-GREY = (198, 210, 222)     # summary text
+GREY = (205, 216, 228)     # summary text
 GOLD = (232, 184, 75)      # header accent
-RULE = (232, 184, 75)
+CARD_EDGE = (120, 150, 190)  # card border
 
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -63,17 +64,25 @@ STORIES = [
      (155, 126, 217)),
 ]
 
-img = Image.new("RGB", (W, H), BG)
-d = ImageDraw.Draw(img)
+# ---- base: Gemini background, slightly dimmed for text contrast ----
+img = Image.open("assets/background.jpg").convert("RGBA")
+base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+base.alpha_composite(img)
+dim = Image.new("RGBA", (W, H), (6, 14, 30, 45))
+base.alpha_composite(dim)
+d = ImageDraw.Draw(base)
 
-# ---- header ----
+# ---- header band (dark, so the title reads over the icon strip) ----
+band = Image.new("RGBA", (W, 182), (8, 18, 38, 205))
+base.alpha_composite(band, (0, 0))
+d = ImageDraw.Draw(base)
 title_f = font(FONT_BOLD, 62)
 date_f = font(FONT_BOLD, 44)
 d.text((40, 28), "THE WORLD IN ONE DAY", font=title_f, fill=WHITE)
 d.text((40, 96), "SUNDAY 29 NOVEMBER 2026", font=date_f, fill=GOLD)
-d.line([(40, 168), (984, 168)], fill=RULE, width=4)
+d.line([(40, 168), (984, 168)], fill=GOLD, width=4)
 
-# ---- story grid: 2 cols x 3 rows ----
+# ---- story grid: 2 cols x 3 rows, semi-opaque panels over the map ----
 MARGIN = 40
 GAP = 18
 COL_W = (W - 2 * MARGIN - GAP) // 2          # 453
@@ -88,13 +97,17 @@ for i, (region, headline, summary, colour) in enumerate(STORIES):
     x0 = MARGIN + col * (COL_W + GAP)
     y0 = TOP + row * (ROW_H + GAP)
     x1, y1 = x0 + COL_W, y0 + ROW_H
-    d.rounded_rectangle([x0, y0, x1, y1], radius=14, fill=CARD,
-                        outline=CARD_EDGE, width=2)
+    panel = Image.new("RGBA", (COL_W, ROW_H), (10, 24, 46, 218))
+    mask = Image.new("L", (COL_W, ROW_H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, COL_W, ROW_H], radius=14, fill=255)
+    base.paste(panel, (x0, y0), mask)
+    d = ImageDraw.Draw(base)
+    d.rounded_rectangle([x0, y0, x1, y1], radius=14, outline=CARD_EDGE, width=2)
     # region tag pill (dark text on the yellow pill for contrast)
     tag_w = int(d.textlength(region, font=tag_f)) + 28
     d.rounded_rectangle([x0 + 20, y0 + 18, x0 + 20 + tag_w, y0 + 52],
                         radius=17, fill=colour)
-    tag_fill = BG if colour == (232, 197, 71) else (255, 255, 255)
+    tag_fill = (10, 25, 48) if colour == (232, 197, 71) else (255, 255, 255)
     d.text((x0 + 34, y0 + 24), region, font=tag_f, fill=tag_fill)
     # headline (up to 2 lines)
     head_lines = wrap(d, headline, head_f, COL_W - 40)
@@ -114,5 +127,6 @@ foot_f = font(FONT_REG, 18)
 footer = "29 November 2026 \u2014 Sources: Reuters, AP, Al Jazeera, Kyiv Independent"
 d.text((40, 992), footer, font=foot_f, fill=GREY)
 
-img.save("entry.png", format="PNG", optimize=True)
-print("saved entry.png", img.size)
+out = base.convert("RGB")
+out.save("entry.png", format="PNG", optimize=True)
+print("saved entry.png", out.size)
